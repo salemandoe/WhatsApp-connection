@@ -1,30 +1,50 @@
-import os, time
-from whatsapp_agent import WhatsAppAgentClient
+import os, time, threading
+from flask import Flask
+from dotenv import load_dotenv
 from google import genai
+from whatsapp import WhatsApp
 
-wa = WhatsAppAgentClient(api_key=os.environ["WHATSAPP_API_KEY"])
-gemini = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+load_dotenv()
 
-print("Bot started... polling WhatsApp")
-seen = set()
+# Fake website so Render sees an open port
+app = Flask(__name__)
+@app.route("/")
+def home():
+    return "Bot is running"
+
+threading.Thread(target=lambda: app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000))), daemon=True).start()
+
+wa = WhatsApp(token=os.getenv("WHATSAPP_API_KEY"), phone_number_id="760208153414158")
+
+genai_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+
+chats = {}
+
+def ask_gemini(prompt):
+    try:
+        response = genai_client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+        return response.text
+    except Exception as e:
+        print("Gemini error:", e)
+        return "Sorry, I'm having trouble thinking right now."
 
 while True:
     try:
-        updates = wa.get_updates()
-        for msg in updates:
-            if msg.id in seen:
-                continue
-            seen.add(msg.id)
-            if not msg.text:
-                continue
-            print(f"Got: {msg.text}")
-            resp = gemini.models.generate_content(
-                model="gemini-2.0-flash",
-                contents=f"You are a helpful WhatsApp assistant. Reply short and friendly. User: {msg.text}"
-            )
-            reply = resp.text or "Sorry, I didn't get that."
-            wa.send_text(reply)
-            print(f"Replied: {reply}")
+        messages = wa.get_messages()
+        for msg in messages:
+            if msg.get("type") == "text":
+                sender = msg.get("from")
+                text = msg.get("text", {}).get("body", "")
+                if sender not in chats:
+                    chats[sender] = []
+                chats[sender].append({"role": "user", "parts": [{"text": text}]})
+                if len(chats[sender]) > 10:
+                    chats[sender] = chats[sender][-10:]
+                history_text = "\n".join([f"{m['role']}: {m['parts'][0]['text']}" for m in chats[sender]])
+                reply = ask_gemini(history_text + "\nassistant:")
+                chats[sender].append({"role": "model", "parts": [{"text": reply}]})
+                wa.send_message(sender, reply)
+        time.sleep(2)
     except Exception as e:
-        print(f"Error: {e}")
-    time.sleep(3)
+        print("Loop error:", e)
+        time.sleep(5)
