@@ -1,6 +1,14 @@
 services:
-    - type: worker
-    name: gemini-whatsapp-bot
+    - type: web
+    name: WhatsApp-connection
     env: python
+    plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: python main.py
+    startCommand: gunicorn main:app
+    envVars:
+            - key: WHATSAPP_API_KEY
+        sync: false
+            - key: GEMINI_API_KEY
+        sync: false
+            - key: VERIFY_TOKEN
+        sync: false
