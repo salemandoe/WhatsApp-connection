@@ -1,3 +1,5 @@
-whatsapp-agent
+Flask
+gunicorn
+python-dotenv
+requests
 google-genai
-flask
